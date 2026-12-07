@@ -3821,32 +3821,53 @@ if (!empty($_SESSION['name'])) {
         return Object.values(grouped);
     }
 
-    // "Copy DOL": the team's duties as a short message to paste into a Teams chat or channel, e.g.
+    // "Copy DOL": the team's duties as a message to paste into a Teams chat or channel. First names
+    // only, everyone except the manager (seniors, then staff, then interns), names in bold:
     //   **Garrett**: CC1, CC6, CC8
     //   **Alex**: CC2, CC3, CC4, CC5, CC7, CC9
-    // First names only, everyone except the manager (seniors, then staff, then interns), names in bold.
-    // A senior/staff/intern with no duties still gets a line, "None". When duties are split across
-    // more than one audit type, each is labelled ("SOC 1: CO1, CO2; SOC 2: CC1, CC6").
-    function buildDolMessage(team, auditTypes) {
+    // When duties exist for more than one audit type, one block per type, headed by the type:
+    //   SOC 1
+    //   **Ameer**: CO1, CO7
+    //
+    //   SOC 2
+    //   **Ameer**: CC2, CC5
+    // A block lists the people who have duties of that type. Someone with no duties at all (any type)
+    // is shown as "None" in every block unless left out, which copyDolMessage() asks about first.
+    const dolFirstName = m => (m.emp_name || '').trim().split(/\s+/)[0] || m.emp_name;
+    const dolHasAny = m => Object.values(m.audit_types).some(tags => tags.length);
+    function dolRecipients(team, auditTypes) {
         const order = { senior: 0, staff: 1, intern: 2 };
-        const people = groupTeamMembers(team, auditTypes)
+        return groupTeamMembers(team, auditTypes)
             .filter(m => m.role !== 'manager')
             .sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9));
-        const withDol = new Set();
-        people.forEach(m => Object.entries(m.audit_types).forEach(([t, tags]) => { if (tags.length) withDol.add(t); }));
-        const label = withDol.size > 1;
-        const lines = people.map(m => {
-            const first = (m.emp_name || '').trim().split(/\s+/)[0] || m.emp_name;
-            const groups = Object.entries(m.audit_types).filter(([, tags]) => tags.length);
-            const dol = groups.length
-                ? groups.map(([t, tags]) => (label ? t + ': ' : '') + sortDolTags(tags, t).join(', ')).join('; ')
-                : 'None';
-            return { first, dol };
-        });
+    }
+    // leaveOut: Set of emp_name for no-duties people the user chose not to include.
+    function buildDolMessage(people, auditTypes, leaveOut) {
+        leaveOut = leaveOut || new Set();
+        const included = people.filter(m => dolHasAny(m) || !leaveOut.has(m.emp_name));
+        const types = auditTypes.filter(t => DOL_AUDIT_TYPES.hasOwnProperty(t) && included.some(m => (m.audit_types[t] || []).length));
+        const blocks = [];
+        if (types.length > 1) {
+            types.forEach(t => blocks.push({
+                heading: t,
+                lines: included
+                    .filter(m => (m.audit_types[t] || []).length || !dolHasAny(m))
+                    .map(m => ({ first: dolFirstName(m), dol: (m.audit_types[t] || []).length ? sortDolTags(m.audit_types[t], t).join(', ') : 'None' })),
+            }));
+        } else {
+            blocks.push({
+                heading: '',
+                lines: included.map(m => {
+                    const groups = Object.entries(m.audit_types).filter(([, tags]) => tags.length);
+                    return { first: dolFirstName(m), dol: groups.length ? groups.map(([t, tags]) => sortDolTags(tags, t).join(', ')).join('; ') : 'None' };
+                }),
+            });
+        }
+        const lineHtml = l => '<b>' + escapeHtml(l.first) + '</b>: ' + escapeHtml(l.dol);
         return {
-            count: lines.length,
-            html: '<div>' + lines.map(l => '<b>' + escapeHtml(l.first) + '</b>: ' + escapeHtml(l.dol)).join('<br>') + '</div>',
-            text: lines.map(l => l.first + ': ' + l.dol).join('\n'),
+            count: included.length,
+            html: '<div>' + blocks.map(bl => (bl.heading ? escapeHtml(bl.heading) + '<br>' : '') + bl.lines.map(lineHtml).join('<br>')).join('<br><br>') + '</div>',
+            text: blocks.map(bl => (bl.heading ? bl.heading + '\n' : '') + bl.lines.map(l => l.first + ': ' + l.dol).join('\n')).join('\n\n'),
         };
     }
 
@@ -3881,10 +3902,47 @@ if (!empty($_SESSION['name'])) {
         const eng = drawerData?.engagement;
         if (!eng) return;
         const auditTypes = (eng.eng_audit_type || '').split(',').map(t => t.trim()).filter(Boolean);
-        const msg = buildDolMessage(drawerData.team || [], auditTypes);
-        if (!msg.count) { showToast('No senior, staff or intern on this engagement to copy yet.'); return; }
-        const ok = await copyRichText(msg.html, msg.text);
-        showToast(ok ? 'DOL copied. Paste it into Teams.' : 'Could not copy. Your browser blocked the clipboard.');
+        const people = dolRecipients(drawerData.team || [], auditTypes);
+        if (!people.length) { showToast('No senior, staff or intern on this engagement to copy yet.'); return; }
+
+        const finish = ok => showToast(ok ? 'DOL copied. Paste it into Teams.' : 'Could not copy. Your browser blocked the clipboard.');
+        const noDol = people.filter(m => !dolHasAny(m));
+        if (!noDol.length) {
+            const msg = buildDolMessage(people, auditTypes);
+            finish(await copyRichText(msg.html, msg.text));
+            return;
+        }
+
+        // Some seniors/staff have no duties yet: ask whether each should appear as "None". The copy
+        // happens inside preConfirm (the click on "Copy") so the browser still counts it as a user action.
+        const roleLabel = m => ROLE_LABELS[m.role] || m.role;
+        const result = await Swal.fire({
+            title: noDol.length === 1 ? 'Include ' + dolFirstName(noDol[0]) + '?' : 'Include people with no DOL?',
+            html: `<div style="text-align:left; font-size:13.5px;">
+                    <p style="margin:0 0 0.8rem; overflow-wrap:normal; word-break:normal;">${noDol.length === 1 ? 'This person has' : 'These people have'} no DOL assigned. Ticked people are included in the message as "None".</p>
+                    ${noDol.map((m, i) => `
+                        <label style="display:flex; align-items:center; gap:0.6rem; padding:0.5rem 0.2rem; cursor:pointer;">
+                            <input type="checkbox" class="dol-none-check" data-name="${escAttr(m.emp_name)}" checked style="width:16px; height:16px;">
+                            <span style="font-weight:600;">${escapeHtml(m.emp_name)}</span>
+                            <span style="font-size:11px; opacity:0.7; text-transform:uppercase; letter-spacing:0.04em;">${escapeHtml(roleLabel(m))}</span>
+                        </label>`).join('')}
+                </div>`,
+            showCancelButton: true,
+            confirmButtonText: 'Copy',
+            cancelButtonText: 'Cancel',
+            confirmButtonColor: 'var(--ink)',
+            background: swalColors().background,
+            color: swalColors().color,
+            preConfirm: async () => {
+                const leaveOut = new Set([...document.querySelectorAll('.dol-none-check')].filter(c => !c.checked).map(c => c.dataset.name));
+                const msg = buildDolMessage(people, auditTypes, leaveOut);
+                if (!msg.count) return 'empty';
+                return (await copyRichText(msg.html, msg.text)) ? 'ok' : 'blocked';
+            },
+        });
+        if (!result.isConfirmed) return;
+        if (result.value === 'empty') showToast('Nothing to copy: everyone was left out.');
+        else finish(result.value === 'ok');
     }
 
     function renderDrawerTeam(team, auditTypes) {
