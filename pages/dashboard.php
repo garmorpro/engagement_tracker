@@ -3826,7 +3826,7 @@ if (!empty($_SESSION['name'])) {
     //   **Garrett**: CC1, CC6, CC8
     //   **Alex**: CC2, CC3, CC4, CC5, CC7, CC9
     // When duties exist for more than one audit type, one block per type, headed by the type:
-    //   SOC 1
+    //   __**SOC 1**__ (bold and underlined)
     //   **Ameer**: CO1, CO7
     //
     //   SOC 2
@@ -3866,7 +3866,7 @@ if (!empty($_SESSION['name'])) {
         const lineHtml = l => '<b>' + escapeHtml(l.first) + '</b>: ' + escapeHtml(l.dol);
         return {
             count: included.length,
-            html: '<div>' + blocks.map(bl => (bl.heading ? escapeHtml(bl.heading) + '<br>' : '') + bl.lines.map(lineHtml).join('<br>')).join('<br><br>') + '</div>',
+            html: '<div>' + blocks.map(bl => (bl.heading ? '<b><u>' + escapeHtml(bl.heading) + '</u></b><br>' : '') + bl.lines.map(lineHtml).join('<br>')).join('<br><br>') + '</div>',
             text: blocks.map(bl => (bl.heading ? bl.heading + '\n' : '') + bl.lines.map(l => l.first + ': ' + l.dol).join('\n')).join('\n\n'),
         };
     }
