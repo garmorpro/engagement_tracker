@@ -3308,7 +3308,10 @@ if (!empty($_SESSION['name'])) {
             <div class="drawer-section">
                 <div class="drawer-section-head">
                     <div class="drawer-section-title"><span class="dot" style="background:var(--manager)"></span>Team (DOL)</div>
-                    <button class="drawer-link-btn" id="drawerManageTeamBtn">Manage Team</button>
+                    <div style="display:flex; gap:0.9rem;">
+                        <button class="drawer-link-btn" id="drawerCopyDolBtn" title="Copy each person's duties as a message you can paste into Teams"><i class="bi bi-clipboard" aria-hidden="true"></i> Copy DOL</button>
+                        <button class="drawer-link-btn" id="drawerManageTeamBtn">Manage Team</button>
+                    </div>
                 </div>
                 <div id="drawerTeamContent"></div>
             </div>
@@ -3353,6 +3356,7 @@ if (!empty($_SESSION['name'])) {
         });
 
         document.getElementById('drawerManageTeamBtn').addEventListener('click', openManageTeamModal);
+        document.getElementById('drawerCopyDolBtn').addEventListener('click', copyDolMessage);
         document.getElementById('drawerAddTimeBtn')?.addEventListener('click', () => openTimeEntryModal());
         document.getElementById('drawerEditTimelineBtn')?.addEventListener('click', () => openEditTimelineModal());
         document.getElementById('drawerImportTimelineBtn')?.addEventListener('click', () => {
@@ -3815,6 +3819,72 @@ if (!empty($_SESSION['name'])) {
             grouped[key].emp_ids.push(member.emp_id);
         });
         return Object.values(grouped);
+    }
+
+    // "Copy DOL": the team's duties as a short message to paste into a Teams chat or channel, e.g.
+    //   **Garrett**: CC1, CC6, CC8
+    //   **Alex**: CC2, CC3, CC4, CC5, CC7, CC9
+    // First names only, everyone except the manager (seniors, then staff, then interns), names in bold.
+    // A senior/staff/intern with no duties still gets a line, "None". When duties are split across
+    // more than one audit type, each is labelled ("SOC 1: CO1, CO2; SOC 2: CC1, CC6").
+    function buildDolMessage(team, auditTypes) {
+        const order = { senior: 0, staff: 1, intern: 2 };
+        const people = groupTeamMembers(team, auditTypes)
+            .filter(m => m.role !== 'manager')
+            .sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9));
+        const withDol = new Set();
+        people.forEach(m => Object.entries(m.audit_types).forEach(([t, tags]) => { if (tags.length) withDol.add(t); }));
+        const label = withDol.size > 1;
+        const lines = people.map(m => {
+            const first = (m.emp_name || '').trim().split(/\s+/)[0] || m.emp_name;
+            const groups = Object.entries(m.audit_types).filter(([, tags]) => tags.length);
+            const dol = groups.length
+                ? groups.map(([t, tags]) => (label ? t + ': ' : '') + sortDolTags(tags, t).join(', ')).join('; ')
+                : 'None';
+            return { first, dol };
+        });
+        return {
+            count: lines.length,
+            html: '<div>' + lines.map(l => '<b>' + escapeHtml(l.first) + '</b>: ' + escapeHtml(l.dol)).join('<br>') + '</div>',
+            text: lines.map(l => l.first + ': ' + l.dol).join('\n'),
+        };
+    }
+
+    // Puts rich text (bold survives pasting into Teams) and a plain-text version on the clipboard.
+    async function copyRichText(html, text) {
+        try {
+            if (navigator.clipboard && window.ClipboardItem) {
+                await navigator.clipboard.write([new ClipboardItem({
+                    'text/html': new Blob([html], { type: 'text/html' }),
+                    'text/plain': new Blob([text], { type: 'text/plain' }),
+                })]);
+                return true;
+            }
+        } catch (e) { /* fall through to the older way */ }
+        const holder = document.createElement('div');
+        holder.innerHTML = html;
+        holder.style.cssText = 'position:fixed; left:-9999px; top:0; white-space:pre-wrap;';
+        document.body.appendChild(holder);
+        const range = document.createRange();
+        range.selectNodeContents(holder);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        sel.removeAllRanges();
+        holder.remove();
+        return ok;
+    }
+
+    async function copyDolMessage() {
+        const eng = drawerData?.engagement;
+        if (!eng) return;
+        const auditTypes = (eng.eng_audit_type || '').split(',').map(t => t.trim()).filter(Boolean);
+        const msg = buildDolMessage(drawerData.team || [], auditTypes);
+        if (!msg.count) { showToast('No senior, staff or intern on this engagement to copy yet.'); return; }
+        const ok = await copyRichText(msg.html, msg.text);
+        showToast(ok ? 'DOL copied. Paste it into Teams.' : 'Could not copy. Your browser blocked the clipboard.');
     }
 
     function renderDrawerTeam(team, auditTypes) {
