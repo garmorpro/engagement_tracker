@@ -1204,6 +1204,10 @@ if (!empty($_SESSION['name'])) {
         .note-entry.t-inbox .note-type-label { color: var(--caution); }
         .note-entry.t-general .note-type-label { color: var(--text-muted); }
         .note-meta { font-size: 11px; color: var(--text-muted); }
+        .note-edited { font-style: italic; }
+        .note-edit-btn { margin-left: auto; border: none; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 13px; padding: 2px 6px; border-radius: 6px; line-height: 1; opacity: 0.55; }
+        .note-entry:hover .note-edit-btn, .note-edit-btn:focus-visible { opacity: 1; }
+        .note-edit-btn:hover { color: var(--text); background: var(--paper); }
         .note-text { font-size: 13px; line-height: 1.55; color: var(--text); white-space: pre-line; }
         .note-indep-summary { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.55rem; }
         .note-indep-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 20px; background: var(--paper); border: 1px solid var(--line); color: var(--text-muted); }
@@ -1867,6 +1871,27 @@ if (!empty($_SESSION['name'])) {
         <div class="mtg-modal-footer">
             <button class="mtg-btn" data-mtg-close type="button">Cancel</button>
             <button class="mtg-btn mtg-btn-primary" id="mtgSaveGeneral" type="button">Save Note</button>
+        </div>
+    </div>
+</div>
+
+<div class="mtg-modal-scrim" id="mtgModalEdit">
+    <div class="mtg-modal-box">
+        <div class="mtg-modal-header">
+            <div class="mtg-modal-header-icon" style="background:color-mix(in srgb, var(--ink) 10%, transparent); color:var(--ink);"><i class="bi bi-pencil-square"></i></div>
+            <div class="mtg-modal-header-text">
+                <h3>Edit note</h3>
+                <p id="mtgEditSub"></p>
+            </div>
+            <button class="mtg-modal-close" data-mtg-close type="button"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="mtg-modal-body">
+            <textarea class="mtg-textarea" id="mtgEditText" style="min-height: 180px;"></textarea>
+            <div id="mtgEditError" role="alert" style="display: none; margin-top: 0.6rem; font-size: 12.5px; font-weight: 600; color: var(--critical);"></div>
+        </div>
+        <div class="mtg-modal-footer">
+            <button class="mtg-btn" data-mtg-close type="button">Cancel</button>
+            <button class="mtg-btn mtg-btn-primary" id="mtgSaveEdit" type="button">Save changes</button>
         </div>
     </div>
 </div>
@@ -3914,7 +3939,8 @@ if (!empty($_SESSION['name'])) {
                         <div class="note-entry-head">
                             <span class="note-type-label"><i class="bi ${meta.icon}"></i> ${meta.label}</span>
                             ${scopeTag}
-                            <span class="note-meta">${escapeHtml(note.author_name || 'Unknown')} &middot; ${fmtDateTime(note.created_at) || ''}</span>
+                            <span class="note-meta">${escapeHtml(note.author_name || 'Unknown')} &middot; ${fmtDateTime(note.created_at) || ''}${note.edited_at ? ` &middot; <span class="note-edited" title="Edited ${escAttr(fmtDateTime(note.edited_at) || '')}">edited</span>` : ''}</span>
+                            ${(note.note_type !== 'inbox' && note.note_id) ? `<button type="button" class="note-edit-btn" data-note-id="${escAttr(note.note_id)}" title="Edit note" aria-label="Edit note"><i class="bi bi-pencil-square"></i></button>` : ''}
                         </div>
                         <div class="note-text">${escapeHtml(note.note_text)}</div>
                         ${indepHtml}
@@ -3922,7 +3948,61 @@ if (!empty($_SESSION['name'])) {
                 </div>
             `;
         }).join('');
+        el.querySelectorAll('.note-edit-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const note = notes.find(n => String(n.note_id) === btn.dataset.noteId && n.note_type !== 'inbox');
+                if (note) openNoteEdit(note);
+            });
+        });
     }
+
+    // Edit the words of one log entry (everything else about it stays as logged).
+    let editingNoteId = null;
+    function openNoteEdit(note) {
+        editingNoteId = note.note_id;
+        const meta = NOTE_TYPE_META[note.note_type] || NOTE_TYPE_META.general;
+        document.getElementById('mtgEditSub').textContent = meta.label + ' \u00b7 logged ' + (fmtDateTime(note.created_at) || '');
+        const textEl = document.getElementById('mtgEditText');
+        textEl.value = note.note_text || '';
+        textEl.style.borderColor = '';
+        document.getElementById('mtgEditError').style.display = 'none';
+        document.getElementById('mtgModalEdit').classList.add('open');
+        textEl.focus();
+        textEl.setSelectionRange(textEl.value.length, textEl.value.length);
+    }
+    function saveNoteEdit() {
+        const textEl = document.getElementById('mtgEditText');
+        const text = textEl.value.trim();
+        if (!text) { textEl.style.borderColor = 'var(--critical)'; textEl.focus(); return; }
+        const btn = document.getElementById('mtgSaveEdit');
+        const errEl = document.getElementById('mtgEditError');
+        errEl.style.display = 'none';
+        const fail = (msg) => { errEl.textContent = msg; errEl.style.display = 'block'; };
+        btn.disabled = true;
+        btn.textContent = 'Saving\u2026';
+        fetch('../api/update-engagement-note.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ note_id: editingNoteId, note_text: text })
+        })
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.textContent = 'Save changes';
+            if (!data.success) { fail(data.message || 'Could not save the note'); return; }
+            document.getElementById('mtgModalEdit').classList.remove('open');
+            refreshDrawer();
+        })
+        .catch(err => {
+            btn.disabled = false;
+            btn.textContent = 'Save changes';
+            fail('Could not save: ' + err.message);
+        });
+    }
+    document.getElementById('mtgSaveEdit')?.addEventListener('click', saveNoteEdit);
+    document.getElementById('mtgEditText')?.addEventListener('keydown', (ev) => {
+        if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') saveNoteEdit();
+    });
 
     // ===================================================================
     // NOTES & MEETINGS MODALS

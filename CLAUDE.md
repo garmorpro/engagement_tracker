@@ -139,6 +139,8 @@ All four post to `api/add-engagement-note.php`, one transaction rather than chai
 
 `getSetupInfo()`'s timeline/DOL checks (see "Onboarding completeness" above) look at the timeline's *date* columns, not its `*_completed_at` columns — logging a Planning/Client note doesn't by itself satisfy "Needs Attention" unless a due date was also entered separately. That's intentional: "filled out" and "step completed" are different questions.
 
+**Editing a note (2026-12-07):** a pencil on each log entry (hover; not on "From Inbox" entries, which are edited on the Notes page) opens an "Edit note" window (`#mtgModalEdit`, `openNoteEdit()`/`saveNoteEdit()` in `pages/dashboard.php`) for the text only; `api/update-engagement-note.php` changes `note_text` and leaves the type, author, logged date, scope and a planning meeting's independence snapshot alone. Only the author or an admin/super_admin can edit (a note with no recorded author is open to anyone); errors show inside the window. It also stamps `engagement_notes.edited_at` (the log then shows "edited"; hover for when) and writes `note_updated` to the activity log. `includes/migrate_add_note_edited_at.php` adds the column (**run once on the server**; editing works without it, just with no "edited" marker). Dashboard drawer only: `engagement-details.php` has no notes log.
+
 Any pre-existing `eng_notes` content isn't migrated automatically (no reliable author/timestamp to attribute it to) — the drawer shows it read-only in a "From before this log existed" callout above the log instead of silently dropping it.
 
 ## Notes page / inbox (2026-11-04)
