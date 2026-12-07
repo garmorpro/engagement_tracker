@@ -2719,6 +2719,10 @@ $engagementData = $engagement;
                                     <input type="checkbox" class="audit-type-checkbox" value="HIPAA" ${engagementData.eng_audit_type && engagementData.eng_audit_type.includes('HIPAA') ? 'checked' : ''}>
                                     <span style="font-size: 13px;">HIPAA</span>
                                 </label>
+                                <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: 500;">
+                                    <input type="checkbox" class="audit-type-checkbox" value="Pentest" ${engagementData.eng_audit_type && engagementData.eng_audit_type.includes('Pentest') ? 'checked' : ''}>
+                                    <span style="font-size: 13px;">Pentest</span>
+                                </label>
                             </div>
                         </div>
 

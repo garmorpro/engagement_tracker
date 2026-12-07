@@ -1667,6 +1667,7 @@ if (!empty($_SESSION['name'])) {
                         <label class="eng-chip"><input type="checkbox" class="new-audit-type-checkbox" value="FISMA"> FISMA</label>
                         <label class="eng-chip"><input type="checkbox" class="new-audit-type-checkbox" value="ISO"> ISO</label>
                         <label class="eng-chip"><input type="checkbox" class="new-audit-type-checkbox" value="HIPAA"> HIPAA</label>
+                        <label class="eng-chip"><input type="checkbox" class="new-audit-type-checkbox" value="Pentest"> Pentest</label>
                     </div>
                 </div>
                 <div id="new_soc_type_section" class="eng-soc-box" style="display: none;">
@@ -5056,6 +5057,10 @@ if (!empty($_SESSION['name'])) {
                             <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: 500;">
                                 <input type="checkbox" class="audit-type-checkbox" value="HIPAA" ${engagementData.eng_audit_type.includes('HIPAA') ? 'checked' : ''}>
                                 <span style="font-size: 13px; color: var(--text-primary);">HIPAA</span>
+                            </label>
+                            <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: 500;">
+                                <input type="checkbox" class="audit-type-checkbox" value="Pentest" ${engagementData.eng_audit_type.includes('Pentest') ? 'checked' : ''}>
+                                <span style="font-size: 13px; color: var(--text-primary);">Pentest</span>
                             </label>
                         </div>
                     </div>
